@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tabla de Frecuencias – Lite</title>
+<style>
+  body{font-family:system-ui,Segoe UI,Roboto,Arial;margin:0;background:#067f94;color:#e5e7eb}
+  .wrap{max-width:980px;margin:auto;padding:16px}
+  h1{font: size 100px;px;margin:8px 0}
+  .row{display:grid;gap: 40px;px;grid-template-columns:2fr 1fr}
+  textarea,input,select,button{width:100%;padding:8px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e5e7eb}
+  button{cursor:pointer;background:#0284c7;border:0;font-weight:700}
+  .card{border:1px solid #263244;border-radius:12px;padding:12px;background:#0f172a;margin-top:10px}
+  table{width:100%;border-collapse:collapse}
+  th,td{border-bottom:1px solid #223046;padding:6px 8px;text-align:right}
+  th{background:#0b162b;text-transform:uppercase;font-size:12px}
+  td:first-child,th:first-child{text-align:left}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+  small{color:#94a3b8}
+  html{ font: size 100px;px; }   /* sube de ~16px a 18px */
+textarea, input, select, button{ font-size:1rem; }
+</style>
+<body>
+<div class="wrap">
+  <h1>Tabla de Frecuencias </h1>
+  <div class="card row">
+    <div>
+      <small>Pega datos (separados por espacios, comas o saltos de línea)</small>
+      <textarea id="raw" rows="6"></textarea>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button id="demo" type="button">Ejemplo</button>
+        <button id="clear" type="button">Limpiar</button>
+      </div>
+    </div>
+    <div>
+      <small>Número de clases (k)</small>
+      <select id="kMode"><option value="auto">Automático (Sturges)</option><option value="manual">Manual</option></select>
+      <input id="kManual" type="number" min="2" placeholder="k si es manual" style="margin-top:6px" />
+      <small style="display:block;margin-top:8px">Varianza</small>
+      <select id="varType"><option value="population">Poblacional (÷N)</option><option value="sample">Muestral (÷N-1)</option></select>
+      <button id="build" style="margin-top:8px" type="button">Generar</button>
+    </div>
+  </div>
+  <div id="info" class="card" style="display:none"></div>
+  <div id="tableBox" class="card" style="display:none"><table id="tbl"></table></div>
+  <div id="measures" class="card grid" style="display:none"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const raw=$('#raw'), info=$('#info'), tbl=$('#tbl'), measures=$('#measures');
+const kMode=$('#kMode'), kManual=$('#kManual'), varType=$('#varType');
+const parse=(t)=>t.replace(/\s+/g,' ').trim().split(/[ ,;\n\t]+/).map(Number).filter(Number.isFinite).sort((a,b)=>a-b);
+const sturges=n=>Math.ceil(1+3.322*Math.log10(n));
+function generar(){
+  const x=parse(raw.value); if(!x.length) return alert('Ingresa datos numéricos');
+  const n=x.length, min=x[0], max=x[x.length-1], k=(kMode.value==='manual'?Math.max(2,+kManual.value||0):sturges(n));
+  const c=Math.max(1, Math.ceil((max-min)/k));
+  const ints=[]; let L=Math.floor(min); for(let i=0;i<k;i++){ints.push([L,L+c]); L+=c}
+  if(max>=ints[ints.length-1][1]) ints[ints.length-1][1]=max+1;
+  const fi=Array(ints.length).fill(0); let j=0; for(const v of x){while(j<ints.length && v>=ints[j][1]) j++; if(j<ints.length && v>=ints[j][0]) fi[j]++}
+  const xi=ints.map(([a,b])=>(a+b)/2), Fi=fi.map((_,i)=>fi.slice(0,i+1).reduce((s,y)=>s+y,0)), N=n;
+  const hi=fi.map(f=>f/N), hip=hi.map(h=>h*100);
+  const mean=xi.reduce((s,m,i)=>s+m*fi[i],0)/N;
+  const half=N/2; let mc=0; while(Fi[mc]<half) mc++; const Lm=ints[mc][0], Fp=Fi[mc]-fi[mc], fm=fi[mc]||1, cm=ints[mc][1]-ints[mc][0];
+  const median= Lm + ((half-Fp)/fm)*cm;
+  const idx=fi.indexOf(Math.max(...fi)); const Lj=ints[idx][0], d1=fi[idx]-(fi[idx-1]||0), d2=fi[idx]-(fi[idx+1]||0), mode= Lj + (d1/((d1+d2)||1))*cm;
+  const num=xi.reduce((s,m,i)=>s+fi[i]*(m-mean)**2,0), denom=(varType.value==='sample'?(N-1||1):N), variance=num/denom, stdev=Math.sqrt(variance);
+  info.style.display='block';
+  info.innerHTML=`<div class="grid">
+    <div><small>n</small><div><b>${N}</b></div></div>
+    <div><small>mín–máx</small><div><b>${min} – ${max}</b></div></div>
+    <div><small>k</small><div><b>${k}</b></div></div>
+    <div><small>amplitud (c)</small><div><b>${c}</b></div></div>
+  </div><small>Intervalos tipo [L,U). El último se ajusta para cubrir el máximo.</small>`;
+  tbl.innerHTML='<thead><tr><th>Clase</th><th>Intervalo</th><th>Marca xᵢ</th><th>fᵢ</th><th>Fᵢ</th><th>hᵢ</th><th>hᵢ %</th></tr></thead>'+
+    '<tbody>'+ints.map(([a,b],i)=>`<tr><td>${i+1}</td><td>[${a.toFixed(2)}, ${b.toFixed(2)})</td><td>${xi[i].toFixed(2)}</td><td>${fi[i]}</td><td>${Fi[i]}</td><td>${hi[i].toFixed(4)}</td><td>${hip[i].toFixed(2)}</td></tr>`).join('')+
+    `<tr><td colspan="3" style="text-align:right"><b>Total</b></td><td><b>${fi.reduce((a,b)=>a+b,0)}</b></td><td><b>${Fi.at(-1)}</b></td><td><b>${hi.reduce((a,b)=>a+b,0).toFixed(4)}</b></td><td><b>${hip.reduce((a,b)=>a+b,0).toFixed(2)}</b></td></tr></tbody>`;
+  document.querySelector('#tableBox').style.display='block';
+  measures.style.display='grid';
+  measures.innerHTML=`
+    <div><small>Media</small><div><b>${mean.toFixed(4)}</b></div></div>
+    <div><small>Mediana</small><div><b>${median.toFixed(4)}</b></div></div>
+    <div><small>Moda</small><div><b>${Number.isFinite(mode)?mode.toFixed(4):'—'}</b></div></div>
+    <div><small>Varianza</small><div><b>${variance.toFixed(4)}</b></div></div>
+    <div><small>Desv. estándar</small><div><b>${stdev.toFixed(4)}</b></div></div>`;
+}
+$('#build').onclick=generar;
+$('#clear').onclick=()=>{raw.value=''; info.style.display=tbl.parentElement.style.display=measures.style.display='none'};
+$('#demo').onclick=()=>{raw.value='12 14 19 20 20 21 26 30 32 33 35 36 37 38 40 42 45'};
+</script>
+</body>
+</html>
